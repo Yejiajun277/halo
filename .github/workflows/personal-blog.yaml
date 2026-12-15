@@ -66,3 +66,29 @@ jobs:
             --format 'OS={{.Os}} Architecture={{.Architecture}} Size={{.Size}}'
           docker history halo:2.27.4-ci
 
+      - name: Login to Alibaba Cloud ACR
+        uses: docker/login-action@v3
+        with:
+          registry: crpi-8jux1nmumzpiq7fv.cn-shanghai.personal.cr.aliyuncs.com
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Tag and Push Docker Image
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: crpi-8jux1nmumzpiq7fv.cn-shanghai.personal.cr.aliyuncs.com/jiajunye-docker-lab/halo
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          IMAGE_TAG="2.27.4-${SHORT_SHA}"
+          FULL_IMAGE="${IMAGE_REPOSITORY}:${IMAGE_TAG}"
+
+          echo "Publishing image: ${FULL_IMAGE}"
+
+          docker tag halo:2.27.4-ci "${FULL_IMAGE}"
+
+          docker push "${FULL_IMAGE}"
+
+          echo "Image published successfully"
+          echo "${FULL_IMAGE}"
+          echo "Published image: \`${FULL_IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
+
