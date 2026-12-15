@@ -1,0 +1,46 @@
+name: Personal Blog CI
+
+on:
+  push:
+    branches:
+      - personal-blog
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Halo
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v6
+
+      - name: Setup Environment
+        uses: ./.github/actions/setup-env
+
+      - name: Set Application Version
+        run: |
+          sed -i 's/^version=.*/version=2.27.4/' gradle.properties
+          cat gradle.properties
+
+      - name: Build Halo
+        run: |
+          ./gradlew clean downloadPluginPresets build \
+            -x check \
+            --configuration-cache \
+            --configuration-cache-problems=warn
+
+      - name: Check Build Artifacts
+        run: |
+          ls -lh application/build/libs/
+          du -sh application/build/libs/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: halo-build-artifacts
+          path: application/build/libs/
+          if-no-files-found: error
+          retention-days: 3
