@@ -38,20 +38,28 @@ jobs:
         run: |
           docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
 
+
       - name: Push MySQL Image
+        timeout-minutes: 18
         shell: bash
         run: |
           for attempt in 1 2 3; do
             echo "Push attempt: $attempt/3"
 
-            if docker push "$TARGET_IMAGE"; then
-              echo "Published image: $TARGET_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+            if timeout 300s docker push \
+              --platform linux/amd64 "$TARGET_IMAGE"; then
+
+              echo "Published image: $TARGET_IMAGE" \
+                >> "$GITHUB_STEP_SUMMARY"
+
               exit 0
             fi
 
             if [ "$attempt" -lt 3 ]; then
+              echo "Retrying in 15 seconds..."
               sleep 15
             fi
           done
 
+          echo "Image push failed after 3 attempts"
           exit 1
