@@ -1,0 +1,57 @@
+name: Sync MySQL Image to ACR
+
+on:
+  push:
+    branches:
+      - infra/mysql-sync
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_IMAGE: docker.io/library/mysql:8.4
+  TARGET_IMAGE: crpi-8jux1nmumzpiq7fv.cn-shanghai.personal.cr.aliyuncs.com/jiajunye-docker-lab/mysql:8.4
+
+jobs:
+  sync:
+    name: Sync MySQL Image
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Pull MySQL Image
+        run: |
+          docker pull --platform linux/amd64 "$SOURCE_IMAGE"
+
+      - name: Inspect MySQL Image
+        run: |
+          docker image inspect "$SOURCE_IMAGE" \
+            --format 'OS={{.Os}} Architecture={{.Architecture}} Size={{.Size}}'
+
+      - name: Login to Alibaba Cloud ACR
+        uses: docker/login-action@v3
+        with:
+          registry: crpi-8jux1nmumzpiq7fv.cn-shanghai.personal.cr.aliyuncs.com
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      - name: Tag MySQL Image
+        run: |
+          docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
+
+      - name: Push MySQL Image
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Push attempt: $attempt/3"
+
+            if docker push "$TARGET_IMAGE"; then
+              echo "Published image: $TARGET_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              sleep 15
+            fi
+          done
+
+          exit 1
