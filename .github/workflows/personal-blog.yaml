@@ -45,7 +45,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -74,6 +73,7 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
 
       - name: Tag and Push Docker Image
+        timeout-minutes: 18
         shell: bash
         env:
           IMAGE_REPOSITORY: crpi-8jux1nmumzpiq7fv.cn-shanghai.personal.cr.aliyuncs.com/jiajunye-docker-lab/halo
@@ -86,9 +86,23 @@ jobs:
 
           docker tag halo:2.27.4-ci "${FULL_IMAGE}"
 
-          docker push "${FULL_IMAGE}"
+          for attempt in 1 2 3; do
+              echo "Push attempt: ${attempt}/3"
+
+              if timeout -k 15s 300s docker push "${FULL_IMAGE}"; then
+                echo "Push successful"
+                break
+              fi
+
+              if [ "$attempt" -eq 3 ]; then
+                echo "Push failed after 3 attempts"
+                exit 1
+              fi
+
+              echo "Retrying in 10 seconds..."
+              sleep 10
+          done
 
           echo "Image published successfully"
           echo "${FULL_IMAGE}"
           echo "Published image: \`${FULL_IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
-
