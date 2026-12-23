@@ -13,6 +13,9 @@ jobs:
     name: Build Halo
     runs-on: ubuntu-latest
 
+    outputs:
+      image_tag: ${{ steps.publish.outputs.image_tag }}
+
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v6
@@ -73,6 +76,7 @@ jobs:
           password: ${{ secrets.ACR_PASSWORD }}
 
       - name: Tag and Push Docker Image
+        id: publish
         timeout-minutes: 18
         shell: bash
         env:
@@ -106,3 +110,68 @@ jobs:
           echo "Image published successfully"
           echo "${FULL_IMAGE}"
           echo "Published image: \`${FULL_IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy Halo to ECS
+    needs: build
+    runs-on: ubuntu-latest
+    environment: halo-ecs
+    timeout-minutes: 20
+
+    steps:
+      - name: Deploy via SSH
+        shell: bash
+        env:
+          ECS_HOST: ${{ vars.ECS_HOST }}
+          ECS_USER: ${{ vars.ECS_USER }}
+          ECS_PORT: ${{ vars.ECS_PORT }}
+          ECS_DEPLOY_PATH: ${{ vars.ECS_DEPLOY_PATH }}
+          ECS_KNOWN_HOSTS: ${{ vars.ECS_KNOWN_HOSTS }}
+          ECS_SSH_PRIVATE_KEY: ${{ secrets.ECS_SSH_PRIVATE_KEY }}
+          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+
+        run: |
+          set -euo pipefail
+          umask 077
+
+          : "${ECS_HOST:?Missing ECS_HOST}"
+          : "${ECS_USER:?Missing ECS_USER}"
+          : "${ECS_PORT:?Missing ECS_PORT}"
+          : "${ECS_DEPLOY_PATH:?Missing ECS_DEPLOY_PATH}"
+          : "${ECS_KNOWN_HOSTS:?Missing ECS_KNOWN_HOSTS}"
+          : "${ECS_SSH_PRIVATE_KEY:?Missing SSH private key}"
+
+          if [[ ! "$IMAGE_TAG" =~ ^2\.27\.4-[0-9a-f]{12}$ ]]; then
+            echo "Invalid image tag"
+            exit 1
+          fi
+
+          SSH_DIR=$(mktemp -d)
+          trap 'rm -rf "$SSH_DIR"' EXIT
+
+          printf '%s\n' "$ECS_SSH_PRIVATE_KEY" > "$SSH_DIR/deploy_key"
+          printf '%s\n' "$ECS_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          chmod 600 "$SSH_DIR/deploy_key"
+
+          unset ECS_SSH_PRIVATE_KEY
+
+          echo "Deploying Halo: $IMAGE_TAG"
+
+          printf -v REMOTE_COMMAND \
+            'cd %q && ./deploy.sh --dry-run %q && ./deploy.sh --apply %q' \
+            "$ECS_DEPLOY_PATH" "$IMAGE_TAG" "$IMAGE_TAG"
+
+          ssh -T \
+            -i "$SSH_DIR/deploy_key" \
+            -p "$ECS_PORT" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$SSH_DIR/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=3 \
+            "$ECS_USER@$ECS_HOST" "$REMOTE_COMMAND"
+
+          echo "Deployment completed: $IMAGE_TAG"
